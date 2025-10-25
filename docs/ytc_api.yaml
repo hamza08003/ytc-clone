@@ -1,0 +1,1164 @@
+openapi: 3.0.3
+info:
+  title: YT Clone API
+  description: Complete API documentation for YouTube Clone Backend with step-by-step onboarding
+  version: 1.0.0
+  contact:
+    email: contact@ytclone.com
+  license:
+    name: BSD License
+
+servers:
+  - url: http://127.0.0.1:8000/api
+    description: Local development server
+  - url: https://api.ytclone.com/api
+    description: Production server
+
+tags:
+  - name: Authentication
+    description: User authentication and JWT token management
+  - name: Registration & Onboarding
+    description: User registration and step-by-step onboarding flow
+  - name: Password Management
+    description: Password change and reset operations
+  - name: Two-Factor Authentication
+    description: 2FA setup, activation, and management
+  - name: User Profile
+    description: User profile management and retrieval
+
+paths:
+  # ==================== AUTHENTICATION ====================
+  /users/auth/login/:
+    post:
+      tags:
+        - Authentication
+      summary: Login (Obtain JWT Token) 
+      description: Authenticate user with email and password to get JWT tokens
+      operationId: loginUser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - email
+                - password
+              properties:
+                email:
+                  type: string
+                  format: email
+                  example: user@example.com
+                password:
+                  type: string
+                  format: password
+                  example: SecurePass123!
+      responses:
+        '200':
+          description: Login successful or 2FA required
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: object
+                    title: 2FA Required
+                    properties:
+                      message:
+                        type: string
+                        example: 2FA required.
+                      requires_2fa:
+                        type: boolean
+                        example: true
+                      email:
+                        type: string
+                        example: user@example.com
+                  - type: object
+                    title: Login Successful
+                    properties:
+                      access:
+                        type: string
+                        example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+                      refresh:
+                        type: string
+                        example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+                      user:
+                        $ref: '#/components/schemas/UserAccount'
+              examples:
+                requires_2fa:
+                  summary: 2FA Required
+                  value:
+                    message: 2FA required.
+                    requires_2fa: true
+                    email: user@example.com
+                successful_login:
+                  summary: Successful Login
+                  value:
+                    access: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+                    refresh: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+                    user:
+                      id: 1
+                      email: user@example.com
+                      username: john_doe
+                      display_name: John Doe
+                      is_verified: true
+                      onboarding_step: 3
+        '400':
+          description: Email and password required
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Invalid credentials.
+        '403':
+          description: Account locked or not verified
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                        example: Account is locked. Please try again later.
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                        example: Please complete registration before logging in.
+                      email:
+                        type: string
+                        example: user@example.com
+
+  /users/auth/token/refresh/:
+    post:
+      tags:
+        - Authentication
+      summary: Refresh Access Token
+      description: Get a new access token using refresh token
+      operationId: refreshToken
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - refresh
+              properties:
+                refresh:
+                  type: string
+                  example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+      responses:
+        '200':
+          description: Token refreshed successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  access:
+                    type: string
+                    example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+                  refresh:
+                    type: string
+                    example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+        '401':
+          description: Invalid or expired refresh token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /users/auth/logout/:
+    post:
+      tags:
+        - Authentication
+      summary: Logout
+      description: Blacklist refresh token and logout user
+      operationId: logoutUser
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - refresh
+              properties:
+                refresh:
+                  type: string
+                  example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+                  description: Refresh token to blacklist
+      responses:
+        '200':
+          description: Logout successful
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: Logout successful.
+        '400':
+          description: Invalid token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  # ==================== REGISTRATION & ONBOARDING ====================
+  /users/auth/onboarding/step-0/:
+    post:
+      tags:
+        - Registration & Onboarding
+      summary: Step 0 - Request Verification Code
+      description: Send verification code to email for registration
+      operationId: requestVerificationCode
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - email
+              properties:
+                email:
+                  type: string
+                  format: email
+                  example: newuser@example.com
+      responses:
+        '200':
+          description: Verification code sent
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: Verification code has been sent to the email.
+                  email:
+                    type: string
+                    example: newuser@example.com
+        '400':
+          description: Email already verified or validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+
+  /users/auth/onboarding/step-1/:
+    post:
+      tags:
+        - Registration & Onboarding
+      summary: Step 1 - Register New User
+      description: Register user with email, password, and verification code
+      operationId: registerUser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - email
+                - password
+                - password_confirm
+                - verification_code
+              properties:
+                email:
+                  type: string
+                  format: email
+                  example: newuser@example.com
+                password:
+                  type: string
+                  format: password
+                  example: SecurePass123!
+                  minLength: 8
+                  description: Must contain at least 8 characters
+                password_confirm:
+                  type: string
+                  format: password
+                  example: SecurePass123!
+                  description: Must match password
+                verification_code:
+                  type: string
+                  example: "ABC123"
+                  minLength: 6
+                  maxLength: 6
+                  description: 6-character code from email
+      responses:
+        '201':
+          description: Registration successful
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: Registration successful. Please set your birth date.
+                  access:
+                    type: string
+                    example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+                  refresh:
+                    type: string
+                    example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+                  user:
+                    $ref: '#/components/schemas/UserAccount'
+        '400':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+
+  /users/auth/onboarding/step-2/:
+    put:
+      tags:
+        - Registration & Onboarding
+      summary: Step 2 - Set Birth Date & Gender
+      description: Set user's birth date and gender during onboarding
+      operationId: setBirthDateAndGender
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - birth_date
+                - gender
+              properties:
+                birth_date:
+                  type: string
+                  format: date
+                  example: "1995-05-15"
+                  description: User's date of birth (must be at least 13 years old)
+                gender:
+                  type: string
+                  enum: [M, F, O]
+                  example: M
+                  description: "Gender: M (Male), F (Female), O (Other)"
+      responses:
+        '200':
+          description: Birth date and gender set successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: Birth date and gender set successfully. Please set your username.
+                  user:
+                    $ref: '#/components/schemas/UserAccount'
+        '400':
+          description: Invalid onboarding step or validation error
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                        example: Birth date and gender have already been set or invalid onboarding step.
+                  - $ref: '#/components/schemas/ValidationError'
+
+  /users/auth/onboarding/step-3/:
+    put:
+      tags:
+        - Registration & Onboarding
+      summary: Step 3 - Set Username & Display Name
+      description: Set username and display name to complete onboarding
+      operationId: setUsername
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - username
+                - display_name
+              properties:
+                username:
+                  type: string
+                  example: john_doe_123
+                  minLength: 8
+                  maxLength: 25
+                  pattern: '^[A-Za-z0-9._-]+$'
+                  description: Unique username (8-25 characters, letters, numbers, periods, underscores, hyphens only)
+                display_name:
+                  type: string
+                  example: John Doe
+                  minLength: 3
+                  maxLength: 255
+                  description: Display name shown to other users
+      responses:
+        '200':
+          description: Account setup completed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: Account setup completed successfully!
+                  user:
+                    $ref: '#/components/schemas/UserAccount'
+        '400':
+          description: Invalid onboarding step or username taken
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: object
+                    properties:
+                      error:
+                        type: string
+                        example: Username has already been set or invalid onboarding step.
+                  - $ref: '#/components/schemas/ValidationError'
+
+  # ==================== PASSWORD MANAGEMENT ====================
+  /users/password/change/:
+    put:
+      tags:
+        - Password Management
+      summary: Change Password
+      description: Change password for authenticated user
+      operationId: changePassword
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - old_password
+                - new_password
+                - new_password_confirm
+              properties:
+                old_password:
+                  type: string
+                  format: password
+                  example: OldPass123!
+                new_password:
+                  type: string
+                  format: password
+                  example: NewSecurePass456!
+                  minLength: 8
+                new_password_confirm:
+                  type: string
+                  format: password
+                  example: NewSecurePass456!
+      responses:
+        '200':
+          description: Password changed successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: Password changed successfully.
+        '400':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+
+  /users/password/reset/request/:
+    post:
+      tags:
+        - Password Management
+      summary: Request Password Reset
+      description: Send password reset link to email
+      operationId: requestPasswordReset
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - email
+              properties:
+                email:
+                  type: string
+                  format: email
+                  example: user@example.com
+      responses:
+        '200':
+          description: Reset link sent if account exists
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: If an account exists with this email, a reset link will be sent.
+
+  /users/password/reset/confirm/:
+    post:
+      tags:
+        - Password Management
+      summary: Confirm Password Reset
+      description: Reset password using token from email
+      operationId: confirmPasswordReset
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - token
+                - new_password
+                - new_password_confirm
+              properties:
+                token:
+                  type: string
+                  example: abc123token456
+                  description: Token from password reset email
+                new_password:
+                  type: string
+                  format: password
+                  example: NewSecurePass789!
+                  minLength: 8
+                new_password_confirm:
+                  type: string
+                  format: password
+                  example: NewSecurePass789!
+      responses:
+        '200':
+          description: Password reset successful
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: Password reset successfully.
+        '400':
+          description: Invalid or expired token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  # ==================== TWO-FACTOR AUTHENTICATION ====================
+  /users/2fa/setup/:
+    get:
+      tags:
+        - Two-Factor Authentication
+      summary: Setup 2FA
+      description: Get QR code and secret for 2FA setup
+      operationId: setup2FA
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 2FA setup data
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  secret:
+                    type: string
+                    example: JBSWY3DPEHPK3PXP
+                    description: Secret key to manually enter in authenticator app
+                  qr_code_uri:
+                    type: string
+                    example: otpauth://totp/YT%20Clone:user@example.com?secret=JBSWY3DPEHPK3PXP&issuer=YT%20Clone
+                    description: URI to generate QR code for scanning
+        '400':
+          description: 2FA already enabled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /users/2fa/activate/:
+    post:
+      tags:
+        - Two-Factor Authentication
+      summary: Activate 2FA
+      description: Verify code and activate 2FA
+      operationId: activate2FA
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - code
+              properties:
+                code:
+                  type: string
+                  example: "123456"
+                  minLength: 6
+                  maxLength: 6
+                  description: 6-digit code from authenticator app
+      responses:
+        '200':
+          description: 2FA activated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: 2FA activated successfully. Backup codes sent to your email.
+                  backup_codes:
+                    type: array
+                    items:
+                      type: string
+                    example: ["ABC123DEF456", "GHI789JKL012", "MNO345PQR678", "STU901VWX234", "YZA567BCD890", "EFG123HIJ456", "KLM789NOP012", "QRS345TUV678"]
+                    description: 8 backup codes to use if authenticator app is unavailable
+        '400':
+          description: Invalid code or 2FA setup error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+
+  /users/2fa/verify/:
+    post:
+      tags:
+        - Two-Factor Authentication
+      summary: Verify 2FA Code
+      description: Verify 2FA code during login
+      operationId: verify2FA
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - email
+                - code
+              properties:
+                email:
+                  type: string
+                  format: email
+                  example: user@example.com
+                code:
+                  type: string
+                  example: "123456"
+                  description: 6-digit code from authenticator app or 12-character backup code
+      responses:
+        '200':
+          description: 2FA verification successful
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: 2FA verification successful.
+                  access:
+                    type: string
+                    example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+                  refresh:
+                    type: string
+                    example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+                  user:
+                    $ref: '#/components/schemas/UserAccount'
+        '400':
+          description: Invalid 2FA code
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: User not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /users/2fa/disable/:
+    post:
+      tags:
+        - Two-Factor Authentication
+      summary: Disable 2FA
+      description: Disable two-factor authentication
+      operationId: disable2FA
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - password
+              properties:
+                password:
+                  type: string
+                  format: password
+                  example: MyPassword123!
+                  description: User's current password for security verification
+      responses:
+        '200':
+          description: 2FA disabled successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: 2FA disabled successfully.
+        '400':
+          description: Invalid password or 2FA not enabled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+
+  /users/2fa/backup-codes/:
+    get:
+      tags:
+        - Two-Factor Authentication
+      summary: Get Backup Codes
+      description: Retrieve current backup codes
+      operationId: getBackupCodes
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Backup codes retrieved
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  codes:
+                    type: array
+                    items:
+                      type: string
+                    example: ["ABC123DEF456", "GHI789JKL012", "MNO345PQR678"]
+                    description: List of unused backup codes
+        '400':
+          description: 2FA not enabled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /users/2fa/backup-codes/regenerate/:
+    post:
+      tags:
+        - Two-Factor Authentication
+      summary: Regenerate Backup Codes
+      description: Generate new backup codes (old ones will be invalidated)
+      operationId: regenerateBackupCodes
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - password
+              properties:
+                password:
+                  type: string
+                  format: password
+                  example: MyPassword123!
+                  description: User's current password for security verification
+      responses:
+        '200':
+          description: Backup codes regenerated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: Backup codes regenerated successfully. New codes sent to your email.
+                  codes:
+                    type: array
+                    items:
+                      type: string
+                    example: ["NEW123CODE456", "NEW789CODE012", "ABC345DEF678", "GHI901JKL234", "MNO567PQR890", "STU123VWX456", "YZA789BCD012", "EFG345HIJ678"]
+                    description: 8 new backup codes
+        '400':
+          description: Invalid password or 2FA not enabled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+
+  # ==================== USER PROFILE ====================
+  /users/me/:
+    get:
+      tags:
+        - User Profile
+      summary: Get My Profile
+      description: Get authenticated user's complete profile
+      operationId: getMyProfile
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: User profile retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserDetails'
+
+  /users/me/update/:
+    put:
+      tags:
+        - User Profile
+      summary: Update My Profile (Full Update)
+      description: Update authenticated user's profile (all fields required)
+      operationId: updateMyProfileFull
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                display_name:
+                  type: string
+                  example: John Doe Updated
+                  minLength: 1
+                  maxLength: 255
+                gender:
+                  type: string
+                  enum: [M, F, O]
+                  example: M
+                phone_number:
+                  type: string
+                  example: "+1234567890"
+                  pattern: '^\+?1?\d{9,15}$'
+                website:
+                  type: string
+                  format: uri
+                  example: https://johndoe.com
+                social_links:
+                  type: object
+                  properties:
+                    facebook:
+                      type: string
+                      example: https://facebook.com/johndoe
+                    instagram:
+                      type: string
+                      example: https://instagram.com/johndoe
+                    x:
+                      type: string
+                      example: https://x.com/johndoe
+                    tiktok:
+                      type: string
+                      example: https://tiktok.com/@johndoe
+      responses:
+        '200':
+          description: Profile updated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserDetails'
+        '400':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+
+    patch:
+      tags:
+        - User Profile
+      summary: Partial Update My Profile
+      description: Partially update authenticated user's profile (only provided fields will be updated)
+      operationId: updateMyProfilePartial
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                display_name:
+                  type: string
+                  example: John Doe
+                gender:
+                  type: string
+                  enum: [M, F, O]
+                phone_number:
+                  type: string
+                  example: "+1234567890"
+                website:
+                  type: string
+                  format: uri
+      responses:
+        '200':
+          description: Profile updated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserDetails'
+
+  /users/me/delete/:
+    delete:
+      tags:
+        - User Profile
+      summary: Delete My Account
+      description: Permanently delete authenticated user's account
+      operationId: deleteMyAccount
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - password
+              properties:
+                password:
+                  type: string
+                  format: password
+                  example: MyPassword123!
+                  description: User's current password for security verification
+      responses:
+        '200':
+          description: Account deleted successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: Account user@example.com has been deleted successfully.
+        '400':
+          description: Invalid password
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /users/profile/{username}/:
+    get:
+      tags:
+        - User Profile
+      summary: Get Public Profile
+      description: Get public profile by username
+      operationId: getPublicProfile
+      parameters:
+        - in: path
+          name: username
+          required: true
+          schema:
+            type: string
+          description: Username of the user
+          example: john_doe_123
+      responses:
+        '200':
+          description: Public profile retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserAccount'
+        '404':
+          description: User not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+# ==================== COMPONENTS ====================
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: JWT token obtained from login endpoint
+
+  schemas:
+    UserAccount:
+      type: object
+      properties:
+        id:
+          type: integer
+          example: 1
+          description: Unique user identifier
+        email:
+          type: string
+          format: email
+          example: user@example.com
+          description: User's email address
+        username:
+          type: string
+          example: john_doe_123
+          nullable: true
+          description: Unique username (null during onboarding)
+        display_name:
+          type: string
+          example: John Doe
+          nullable: true
+          description: User's display name (null during onboarding)
+        avatar:
+          type: string
+          format: uri
+          example: /media/user_avatars/default_avatar.png
+          description: URL to user's avatar image
+        gender:
+          type: string
+          enum: [M, F, O, ""]
+          example: M
+          description: "User's gender: M (Male), F (Female), O (Other), or empty string"
+        is_verified:
+          type: boolean
+          example: true
+          description: Whether email has been verified
+        is_active:
+          type: boolean
+          example: true
+          description: Whether account is active
+        is_staff:
+          type: boolean
+          example: false
+          description: Whether user has staff permissions
+        onboarding_step:
+          type: integer
+          example: 3
+          minimum: 0
+          maximum: 3
+          description: "Current onboarding step: 0=email_verified, 1=profile_set (birth_date & gender), 2=username_set, 3=completed"
+        registration_date:
+          type: string
+          format: date-time
+          example: "2025-01-15T10:30:00Z"
+          description: Date and time when user registered
+
+    UserDetails:
+      allOf:
+        - $ref: '#/components/schemas/UserAccount'
+        - type: object
+          properties:
+            birth_date:
+              type: string
+              format: date
+              example: "1995-05-15"
+              nullable: true
+              description: User's date of birth
+            phone_number:
+              type: string
+              example: "+1234567890"
+              nullable: true
+              description: User's phone number
+            website:
+              type: string
+              format: uri
+              example: https://johndoe.com
+              description: User's personal website
+            social_links:
+              type: object
+              properties:
+                facebook:
+                  type: string
+                  description: Facebook profile URL
+                instagram:
+                  type: string
+                  description: Instagram profile URL
+                x:
+                  type: string
+                  description: X (Twitter) profile URL
+                tiktok:
+                  type: string
+                  description: TikTok profile URL
+              description: User's social media links
+            registration_ip:
+              type: string
+              example: "192.168.1.1"
+              nullable: true
+              description: IP address used during registration
+            registration_device:
+              type: string
+              example: "Chrome on Windows"
+              nullable: true
+              description: Device and browser used during registration
+            registration_country:
+              type: string
+              example: "USA"
+              nullable: true
+              description: Country code where user registered from
+            two_factor_enabled:
+              type: boolean
+              example: false
+              description: Whether 2FA is enabled for this account
+            last_login:
+              type: string
+              format: date-time
+              example: "2025-01-15T14:30:00Z"
+              nullable: true
+              description: Last login date and time
+
+    Error:
+      type: object
+      properties:
+        error:
+          type: string
+          example: Invalid credentials
+          description: Error message
+        detail:
+          type: string
+          example: The provided credentials are invalid
+          description: Detailed error description
+
+    ValidationError:
+      type: object
+      additionalProperties:
+        type: array
+        items:
+          type: string
+      example:
+        email: ["This field is required."]
+        password: ["Password fields didn't match."]
+      description: Field-level validation errors
